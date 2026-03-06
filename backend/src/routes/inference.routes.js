@@ -34,6 +34,24 @@ function isIsoUtc(value) {
   return Number.isFinite(timestamp);
 }
 
+function isStrictBase64(value) {
+  if (typeof value !== 'string') {
+    return false;
+  }
+
+  const normalized = value.trim();
+  if (!normalized || normalized.length % 4 !== 0) {
+    return false;
+  }
+
+  return /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(normalized);
+}
+
+function decodeBase64Image(value) {
+  const normalized = value.trim();
+  return Buffer.from(normalized, 'base64');
+}
+
 function toApiResponse(eventRow) {
   return {
     event_id: eventRow.event_id,
@@ -68,12 +86,21 @@ router.post('/inference/events', async (req, res, next) => {
       throw createHttpError(400, 'VALIDATION_ERROR', 'captured_at must be an ISO 8601 UTC datetime');
     }
 
-    if (typeof imageBase64 !== 'string' || !imageBase64.trim()) {
-      throw createHttpError(400, 'VALIDATION_ERROR', 'image_base64 must be non-empty');
+    if (!isStrictBase64(imageBase64)) {
+      throw createHttpError(400, 'VALIDATION_ERROR', 'image_base64 must be a valid Base64 string');
     }
 
     if (!env.allowedImageMimeTypes.includes(imageMimeType)) {
       throw createHttpError(400, 'VALIDATION_ERROR', 'image_mime_type is not allowed');
+    }
+
+    const imageBuffer = decodeBase64Image(imageBase64);
+    if (!imageBuffer.length) {
+      throw createHttpError(400, 'VALIDATION_ERROR', 'image_base64 must decode to non-empty binary');
+    }
+
+    if (imageBuffer.length > env.maxImageSizeBytes) {
+      throw createHttpError(413, 'PAYLOAD_TOO_LARGE', 'decoded image size exceeds 2 MiB limit');
     }
 
     const existingEvent = await findInferenceEventBySessionAndRequestId(sessionId, requestId);
@@ -102,7 +129,7 @@ router.post('/inference/events', async (req, res, next) => {
       image_base64: imageBase64
     });
 
-    const imageSha256 = crypto.createHash('sha256').update(imageBase64).digest('hex');
+    const imageSha256 = crypto.createHash('sha256').update(imageBuffer).digest('hex');
     const persisted = await createInferenceEvent({
       sessionId,
       requestId,
@@ -114,9 +141,9 @@ router.post('/inference/events', async (req, res, next) => {
       modelVersion: aiResult.model_version,
       latencyMs: aiResult.latency_ms,
       isDegraded: aiResult.is_degraded,
-      reason: aiResult.fallback_reason,
+      reason: aiResult.reason,
       aiTimeout: aiResult.ai_timeout,
-      fallbackReason: aiResult.reason,
+      fallbackReason: aiResult.fallback_reason,
       aiLatencyMs: aiResult.latency_ms
     });
 
