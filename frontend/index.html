@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Focus Dashboard</title>
+    <link rel="stylesheet" href="./styles.css" />
+    <script>
+      window.FOCUS_APP_CONFIG = {
+        apiBaseUrl: 'http://localhost:3000/api/v1',
+        firebaseApiKey: '',
+        firebaseAuthDomain: '',
+        firebaseProjectId: '',
+        firebaseAppId: '',
+        firebaseStatsCollection: 'focus_session_stats'
+      };
+    </script>
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <div>
+          <h1>專注儀表板</h1>
+          <p id="userGreeting" class="muted">尚未登入</p>
+        </div>
+        <div class="topbar-actions">
+          <button id="refreshButton" class="btn btn-ghost" disabled>重新整理</button>
+          <button id="logoutButton" class="btn btn-secondary" disabled>登出</button>
+        </div>
+      </header>
+
+      <main>
+        <section id="loginPanel" class="panel login-panel">
+          <h2>Firebase 登入</h2>
+          <p class="muted">請使用 Email / Password 登入後查看統計資料。</p>
+          <form id="loginForm" class="form-grid">
+            <label>
+              Email
+              <input id="emailInput" type="email" required placeholder="you@example.com" />
+            </label>
+            <label>
+              Password
+              <input id="passwordInput" type="password" required minlength="6" />
+            </label>
+            <button class="btn btn-primary" type="submit">登入</button>
+          </form>
+          <p id="loginError" class="error-text" aria-live="polite"></p>
+        </section>
+
+        <section id="dashboardPanel" class="dashboard hidden">
+          <div class="card-grid" id="kpiGrid"></div>
+
+          <section class="panel">
+            <h2>最近任務</h2>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Session</th>
+                    <th>專注時間</th>
+                    <th>專注率</th>
+                    <th>分心次數</th>
+                    <th>結束時間</th>
+                  </tr>
+                </thead>
+                <tbody id="sessionTableBody"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="panel">
+            <h2>系統狀態</h2>
+            <pre id="systemInfo" class="system-info">尚未載入</pre>
+          </section>
+        </section>
+      </main>
+    </div>
+
+    <script type="module" src="./src/main.js"></script>
+  </body>
+  </html>
+
