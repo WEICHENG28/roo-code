@@ -21,29 +21,43 @@ let firebaseApp = null;
 let auth = null;
 let db = null;
 
+const REQUIRED_FIREBASE_KEYS = [
+  'firebaseApiKey',
+  'firebaseAuthDomain',
+  'firebaseProjectId',
+  'firebaseAppId'
+];
+
+function getMissingFirebaseKeys() {
+  return REQUIRED_FIREBASE_KEYS.filter((key) => !appConfig[key]);
+}
+
 function hasFirebaseConfig() {
-  return Boolean(
-    appConfig.firebaseApiKey &&
-      appConfig.firebaseAuthDomain &&
-      appConfig.firebaseProjectId &&
-      appConfig.firebaseAppId
-  );
+  return getMissingFirebaseKeys().length === 0;
 }
 
 export function initFirebase() {
-  if (!hasFirebaseConfig()) {
-    return { enabled: false, reason: 'missing_config' };
+  const missingKeys = getMissingFirebaseKeys();
+  if (missingKeys.length > 0) {
+    console.error('[auth][firebase] missing config keys', { missingKeys });
+    return { enabled: false, reason: 'missing_config', missingKeys };
   }
 
   if (!firebaseApp) {
-    firebaseApp = initializeApp({
-      apiKey: appConfig.firebaseApiKey,
-      authDomain: appConfig.firebaseAuthDomain,
-      projectId: appConfig.firebaseProjectId,
-      appId: appConfig.firebaseAppId
-    });
-    auth = getAuth(firebaseApp);
-    db = getFirestore(firebaseApp);
+    try {
+      firebaseApp = initializeApp({
+        apiKey: appConfig.firebaseApiKey,
+        authDomain: appConfig.firebaseAuthDomain,
+        projectId: appConfig.firebaseProjectId,
+        appId: appConfig.firebaseAppId
+      });
+      auth = getAuth(firebaseApp);
+      db = getFirestore(firebaseApp);
+      console.info('[auth][firebase] initialized');
+    } catch (error) {
+      console.error('[auth][firebase] initialize failed', error);
+      return { enabled: false, reason: 'init_failed', error };
+    }
   }
 
   return { enabled: true };
@@ -54,8 +68,20 @@ export async function loginWithEmail(email, password) {
     throw new Error('Firebase auth is not initialized');
   }
 
-  const result = await signInWithEmailAndPassword(auth, email, password);
-  return result.user;
+  try {
+    const result = await signInWithEmailAndPassword(auth, email, password);
+    console.info('[auth][firebase] login success', {
+      uid: result.user?.uid,
+      email: result.user?.email || null
+    });
+    return result.user;
+  } catch (error) {
+    console.error('[auth][firebase] login failed', {
+      code: error?.code,
+      message: error?.message
+    });
+    throw error;
+  }
 }
 
 export async function logoutFirebase() {

@@ -8,6 +8,16 @@ async function parseJsonSafe(response) {
   }
 }
 
+function buildBackendError(response, body) {
+  const backendCode = body?.error?.code || 'backend/login-failed';
+  const backendMessage = body?.error?.message || `Backend login failed (${response.status})`;
+  const error = new Error(backendMessage);
+  error.code = backendCode;
+  error.status = response.status;
+  error.payload = body;
+  return error;
+}
+
 export async function fetchHealth() {
   const response = await fetch(`${appConfig.apiBaseUrl}/health`, {
     method: 'GET'
@@ -21,21 +31,39 @@ export async function fetchHealth() {
 }
 
 export async function backendLoginWithFirebaseIdToken(idToken) {
-  const response = await fetch(`${appConfig.apiBaseUrl}/auth/login`, {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      authorization: `Bearer ${idToken}`
-    },
-    body: JSON.stringify({ id_token: idToken })
-  });
+  try {
+    const response = await fetch(`${appConfig.apiBaseUrl}/auth/login`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${idToken}`
+      },
+      body: JSON.stringify({ id_token: idToken })
+    });
 
-  const body = await parseJsonSafe(response);
-  if (!response.ok) {
-    const message = body?.error?.message || `Backend login failed (${response.status})`;
-    throw new Error(message);
+    const body = await parseJsonSafe(response);
+    if (!response.ok) {
+      const error = buildBackendError(response, body);
+      console.error('[auth][backend] login failed', {
+        code: error.code,
+        status: error.status,
+        message: error.message
+      });
+      throw error;
+    }
+
+    console.info('[auth][backend] login success');
+    return body;
+  } catch (error) {
+    if (error?.status) {
+      throw error;
+    }
+
+    const networkError = new Error('無法連線至後端登入服務，請檢查網路或後端是否啟動');
+    networkError.code = 'backend/network-error';
+    networkError.cause = error;
+    console.error('[auth][backend] network error', error);
+    throw networkError;
   }
-
-  return body;
 }
 

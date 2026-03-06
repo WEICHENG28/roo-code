@@ -28,6 +28,7 @@
           <button id="logoutButton" class="btn btn-secondary" disabled>登出</button>
         </div>
       </header>
+      <p id="appError" class="error-text hidden" aria-live="polite"></p>
 
       <main>
         <section id="loginPanel" class="panel login-panel">
@@ -42,9 +43,10 @@
               Password
               <input id="passwordInput" type="password" required minlength="6" />
             </label>
-            <button class="btn btn-primary" type="submit">登入</button>
+            <button id="loginSubmitButton" class="btn btn-primary" type="submit">登入</button>
           </form>
-          <p id="loginError" class="error-text" aria-live="polite"></p>
+          <p id="loginHint" class="muted" aria-live="polite"></p>
+          <p id="loginError" class="error-text hidden" aria-live="polite"></p>
         </section>
 
         <section id="dashboardPanel" class="dashboard hidden">
