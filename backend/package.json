@@ -8,7 +8,8 @@
     "dev": "C:\\Progra~1\\nodejs\\node.exe .\\node_modules\\nodemon\\bin\\nodemon.js src/server.js",
     "start": "C:\\Progra~1\\nodejs\\node.exe src/server.js",
     "migrate": "C:\\Progra~1\\nodejs\\node.exe scripts/migrate.js",
-    "smoke:phase2": "C:\\Progra~1\\nodejs\\node.exe scripts/smoke-phase2.js"
+    "smoke:phase2": "C:\\Progra~1\\nodejs\\node.exe scripts/smoke-phase2.js",
+    "smoke:phase3": "C:\\Progra~1\\nodejs\\node.exe scripts/smoke-phase3-firebase.js"
   },
   "engines": {
     "node": ">=18"
@@ -17,6 +18,7 @@
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",
     "express": "^4.21.2",
+    "firebase-admin": "^12.7.0",
     "helmet": "^8.0.0",
     "morgan": "^1.10.0",
     "pg": "^8.13.1",

@@ -9,6 +9,8 @@ const {
   stopSession
 } = require('../db/repositories/sessions.repository');
 const { query } = require('../db/client');
+const { firebaseAuthMiddleware } = require('../middleware/firebase-auth');
+const { writeSessionStatsToFirebase } = require('../services/firebase-stats.service');
 
 const router = express.Router();
 
@@ -25,10 +27,10 @@ async function ensureUserExists(userId) {
   );
 }
 
-router.post(['/focus-sessions/start', '/sessions/start'], async (req, res, next) => {
+router.post(['/focus-sessions/start', '/sessions/start'], firebaseAuthMiddleware, async (req, res, next) => {
   try {
     const plannedDurationMinutes = req.body?.planned_duration_minutes;
-    const userId = req.body?.user_id || req.header('x-user-id') || DEFAULT_USER_ID;
+    const userId = req.auth?.user_id || req.body?.user_id || req.header('x-user-id') || DEFAULT_USER_ID;
 
     if (!Number.isInteger(plannedDurationMinutes) || plannedDurationMinutes < 1 || plannedDurationMinutes > 240) {
       throw createHttpError(400, 'VALIDATION_ERROR', 'planned_duration_minutes must be an integer between 1 and 240');
@@ -59,7 +61,7 @@ router.post([
   '/focus-sessions/:session_id/stop',
   '/sessions/:session_id/stop',
   '/sessions/:id/stop'
-], async (req, res, next) => {
+], firebaseAuthMiddleware, async (req, res, next) => {
   try {
     const sessionId = req.params.session_id || req.params.id;
     if (!isUuid(sessionId)) {
@@ -75,8 +77,26 @@ router.post([
       throw createHttpError(409, 'SESSION_NOT_ACTIVE', 'Session is not active');
     }
 
+    if (req.auth?.user_id && session.user_id !== req.auth.user_id) {
+      throw createHttpError(403, 'BUSINESS_RULE_VIOLATION', 'Session does not belong to current user');
+    }
+
     const stopped = await stopSession(sessionId);
-    return res.status(200).json(stopped);
+
+    const firebaseSync = await writeSessionStatsToFirebase({
+      sessionId,
+      userId: session.user_id,
+      firebaseUid: req.auth?.uid || null,
+      startedAt: session.started_at,
+      endedAt: stopped.ended_at,
+      focusRate: stopped.focus_rate,
+      distractedCount: stopped.distracted_count
+    });
+
+    return res.status(200).json({
+      ...stopped,
+      firebase_sync: firebaseSync
+    });
   } catch (error) {
     return next(error);
   }

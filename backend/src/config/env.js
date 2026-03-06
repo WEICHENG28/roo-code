@@ -25,6 +25,23 @@ const toMimeTypes = (value, fallback) => {
   return parsed.length > 0 ? parsed : fallback;
 };
 
+const toBool = (value, fallback = false) => {
+  if (typeof value !== 'string' || value.trim() === '') {
+    return fallback;
+  }
+
+  const normalized = value.trim().toLowerCase();
+  if (['1', 'true', 'yes', 'on'].includes(normalized)) {
+    return true;
+  }
+
+  if (['0', 'false', 'no', 'off'].includes(normalized)) {
+    return false;
+  }
+
+  return fallback;
+};
+
 module.exports = {
   nodeEnv: process.env.NODE_ENV || 'development',
   port: toInt(process.env.PORT, 3000),
@@ -39,6 +56,12 @@ module.exports = {
     'image/jpeg',
     'image/png',
     'image/webp'
-  ])
+  ]),
+  firebaseEnabled: toBool(process.env.FIREBASE_ENABLED, false),
+  firebaseProjectId: process.env.FIREBASE_PROJECT_ID || '',
+  firebaseServiceAccountPath: process.env.FIREBASE_SERVICE_ACCOUNT_PATH || '',
+  firebaseServiceAccountJson: process.env.FIREBASE_SERVICE_ACCOUNT_JSON || '',
+  firebaseStatsCollection: process.env.FIREBASE_STATS_COLLECTION || 'focus_session_stats',
+  firebaseUidNamespace: process.env.FIREBASE_UID_NAMESPACE || '6ba7b810-9dad-11d1-80b4-00c04fd430c8'
 };
 
