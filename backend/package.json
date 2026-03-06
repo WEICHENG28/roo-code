@@ -1,0 +1,28 @@
+{
+  "name": "focus-backend",
+  "version": "0.1.0",
+  "description": "Phase 1 backend infrastructure skeleton",
+  "main": "src/server.js",
+  "type": "commonjs",
+  "scripts": {
+    "dev": "C:\\Progra~1\\nodejs\\node.exe .\\node_modules\\nodemon\\bin\\nodemon.js src/server.js",
+    "start": "C:\\Progra~1\\nodejs\\node.exe src/server.js",
+    "migrate": "C:\\Progra~1\\nodejs\\node.exe scripts/migrate.js",
+    "smoke:phase2": "C:\\Progra~1\\nodejs\\node.exe scripts/smoke-phase2.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.21.2",
+    "helmet": "^8.0.0",
+    "morgan": "^1.10.0",
+    "pg": "^8.13.1",
+    "uuid": "^11.0.3"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.9"
+  }
+}

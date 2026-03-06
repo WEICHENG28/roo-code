@@ -1,0 +1,104 @@
+const express = require('express');
+const { validate: isUuid } = require('uuid');
+
+const { createHttpError } = require('../utils/http-error');
+const {
+  createSession,
+  findActiveSessionByUser,
+  findSessionById,
+  stopSession
+} = require('../db/repositories/sessions.repository');
+const { query } = require('../db/client');
+
+const router = express.Router();
+
+const DEFAULT_USER_ID = '00000000-0000-4000-8000-000000000001';
+
+async function ensureUserExists(userId) {
+  await query(
+    `
+      INSERT INTO users (user_id, email, password_hash, display_name)
+      VALUES ($1, $2, $3, $4)
+      ON CONFLICT (user_id) DO NOTHING
+    `,
+    [userId, `phase2-${userId}@local.test`, 'phase2-placeholder', 'Phase2 User']
+  );
+}
+
+router.post(['/focus-sessions/start', '/sessions/start'], async (req, res, next) => {
+  try {
+    const plannedDurationMinutes = req.body?.planned_duration_minutes;
+    const userId = req.body?.user_id || req.header('x-user-id') || DEFAULT_USER_ID;
+
+    if (!Number.isInteger(plannedDurationMinutes) || plannedDurationMinutes < 1 || plannedDurationMinutes > 240) {
+      throw createHttpError(400, 'VALIDATION_ERROR', 'planned_duration_minutes must be an integer between 1 and 240');
+    }
+
+    if (!isUuid(userId)) {
+      throw createHttpError(400, 'VALIDATION_ERROR', 'user_id must be a valid UUID');
+    }
+
+    const existing = await findActiveSessionByUser(userId);
+    if (existing) {
+      throw createHttpError(409, 'SESSION_ALREADY_ACTIVE', 'An active session already exists for this user');
+    }
+
+    await ensureUserExists(userId);
+    const session = await createSession({ userId, plannedDurationMinutes });
+
+    return res.status(201).json(session);
+  } catch (error) {
+    if (error?.code === '23505') {
+      return next(createHttpError(409, 'SESSION_ALREADY_ACTIVE', 'An active session already exists for this user'));
+    }
+    return next(error);
+  }
+});
+
+router.post([
+  '/focus-sessions/:session_id/stop',
+  '/sessions/:session_id/stop',
+  '/sessions/:id/stop'
+], async (req, res, next) => {
+  try {
+    const sessionId = req.params.session_id || req.params.id;
+    if (!isUuid(sessionId)) {
+      throw createHttpError(400, 'VALIDATION_ERROR', 'session_id must be a valid UUID');
+    }
+
+    const session = await findSessionById(sessionId);
+    if (!session) {
+      throw createHttpError(404, 'RESOURCE_NOT_FOUND', 'Session not found');
+    }
+
+    if (session.status !== 'active') {
+      throw createHttpError(409, 'SESSION_NOT_ACTIVE', 'Session is not active');
+    }
+
+    const stopped = await stopSession(sessionId);
+    return res.status(200).json(stopped);
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.get('/focus-sessions/:session_id', async (req, res, next) => {
+  try {
+    const { session_id: sessionId } = req.params;
+    if (!isUuid(sessionId)) {
+      throw createHttpError(400, 'VALIDATION_ERROR', 'session_id must be a valid UUID');
+    }
+
+    const session = await findSessionById(sessionId);
+    if (!session) {
+      throw createHttpError(404, 'RESOURCE_NOT_FOUND', 'Session not found');
+    }
+
+    return res.status(200).json(session);
+  } catch (error) {
+    return next(error);
+  }
+});
+
+module.exports = router;
+
