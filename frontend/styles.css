@@ -163,6 +163,72 @@ input {
   overflow-x: auto;
 }
 
+.monitor-panel {
+  margin-bottom: 16px;
+}
+
+.monitor-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.monitor-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.monitor-content {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr;
+  gap: 14px;
+  margin-top: 12px;
+}
+
+.camera-wrap {
+  background: #0b1430;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+  min-height: 230px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.camera-preview {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: #060c22;
+}
+
+.monitor-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.monitor-stat-item {
+  background: #0f1732;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  padding: 10px;
+  display: grid;
+  gap: 6px;
+}
+
+.monitor-stat-item .label {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.monitor-stat-item strong {
+  font-size: 1.1rem;
+}
+
 table {
   width: 100%;
   border-collapse: collapse;
@@ -193,11 +259,43 @@ th {
 .error-text {
   margin: 8px 0 0;
   color: var(--danger);
+  font-weight: 600;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.debug-panel {
+  margin-top: 12px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.2);
+  padding-top: 12px;
+}
+
+.debug-panel h3 {
+  margin: 0 0 8px;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.debug-output {
+  margin: 0;
+  background: #0a1127;
+  border: 1px solid rgba(110, 168, 254, 0.35);
+  border-radius: 10px;
+  padding: 10px;
+  color: #9ec5ff;
+  font-size: 0.84rem;
+  min-height: 40px;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 @media (max-width: 900px) {
   .card-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .monitor-content {
+    grid-template-columns: 1fr;
   }
 }
 
@@ -212,6 +310,23 @@ th {
   }
 
   .card-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .monitor-header {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .monitor-actions {
+    width: 100%;
+  }
+
+  .monitor-actions .btn {
+    flex: 1;
+  }
+
+  .monitor-stats {
     grid-template-columns: 1fr;
   }
 }

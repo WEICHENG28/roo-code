@@ -8,10 +8,10 @@
     <script>
       window.FOCUS_APP_CONFIG = {
         apiBaseUrl: 'http://localhost:3000/api/v1',
-        firebaseApiKey: '',
-        firebaseAuthDomain: '',
-        firebaseProjectId: '',
-        firebaseAppId: '',
+        firebaseApiKey: 'AIzaSyCfLsETe16a5z6FhZ0Z_ao7HCU9C3v-NGw',
+        firebaseAuthDomain: 'roo-code-49dcf.firebaseapp.com',
+        firebaseProjectId: 'roo-code-49dcf',
+        firebaseAppId: '1:20308928299:web:e5d2bd64d010c82451076e',
         firebaseStatsCollection: 'focus_session_stats'
       };
     </script>
@@ -47,10 +47,53 @@
           </form>
           <p id="loginHint" class="muted" aria-live="polite"></p>
           <p id="loginError" class="error-text hidden" aria-live="polite"></p>
+          <section class="debug-panel" aria-live="polite">
+            <h3>除錯輸出區</h3>
+            <pre id="debugOutput" class="debug-output">idle</pre>
+          </section>
         </section>
 
         <section id="dashboardPanel" class="dashboard hidden">
           <div class="card-grid" id="kpiGrid"></div>
+
+          <section class="panel monitor-panel">
+            <div class="monitor-header">
+              <h2>即時專注監測</h2>
+              <div class="monitor-actions">
+                <button id="startFocusButton" class="btn btn-primary">開始專注</button>
+                <button id="stopFocusButton" class="btn btn-secondary" disabled>停止專注</button>
+              </div>
+            </div>
+            <p id="monitorStatus" class="muted">尚未開始監測</p>
+
+            <div class="monitor-content">
+              <div class="camera-wrap">
+                <video id="cameraPreview" class="camera-preview" autoplay muted playsinline></video>
+              </div>
+              <div class="monitor-stats">
+                <div class="monitor-stat-item">
+                  <span class="label">本次判定總數</span>
+                  <strong id="liveTotalCount">0</strong>
+                </div>
+                <div class="monitor-stat-item">
+                  <span class="label">本次專注次數</span>
+                  <strong id="liveFocusCount">0</strong>
+                </div>
+                <div class="monitor-stat-item">
+                  <span class="label">本次分心次數</span>
+                  <strong id="liveDistractedCount">0</strong>
+                </div>
+                <div class="monitor-stat-item">
+                  <span class="label">即時專注率</span>
+                  <strong id="liveFocusRate">0%</strong>
+                </div>
+                <div class="monitor-stat-item">
+                  <span class="label">最新判定</span>
+                  <strong id="latestLabel">-</strong>
+                </div>
+              </div>
+            </div>
+          </section>
 
           <section class="panel">
             <h2>最近任務</h2>

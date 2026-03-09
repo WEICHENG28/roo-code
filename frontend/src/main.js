@@ -7,7 +7,13 @@ import {
   getIdToken,
   loadRecentFirebaseStats
 } from './firebase-client.js';
-import { fetchHealth, backendLoginWithFirebaseIdToken } from './api-client.js';
+import {
+  fetchHealth,
+  backendLoginWithFirebaseIdToken,
+  startFocusSession,
+  stopFocusSession,
+  uploadInferenceEvent
+} from './api-client.js';
 import { renderDashboard } from './dashboard.js';
 
 const loginForm = document.getElementById('loginForm');
@@ -22,23 +28,49 @@ const dashboardPanel = document.getElementById('dashboardPanel');
 const userGreeting = document.getElementById('userGreeting');
 const logoutButton = document.getElementById('logoutButton');
 const refreshButton = document.getElementById('refreshButton');
+const debugOutput = document.getElementById('debugOutput');
+
+const startFocusButton = document.getElementById('startFocusButton');
+const stopFocusButton = document.getElementById('stopFocusButton');
+const monitorStatus = document.getElementById('monitorStatus');
+const cameraPreview = document.getElementById('cameraPreview');
+const liveTotalCount = document.getElementById('liveTotalCount');
+const liveFocusCount = document.getElementById('liveFocusCount');
+const liveDistractedCount = document.getElementById('liveDistractedCount');
+const liveFocusRate = document.getElementById('liveFocusRate');
+const latestLabel = document.getElementById('latestLabel');
 
 let currentUser = null;
 const loginButtonDefaultText = loginSubmitButton?.textContent || '登入';
 
+const monitoringState = {
+  isRunning: false,
+  sessionId: null,
+  stream: null,
+  timerId: null,
+  intervalMs: 5000,
+  totalCount: 0,
+  focusCount: 0,
+  distractedCount: 0,
+  latestInferenceLabel: '-'
+};
+
 function showMessage(element, message) {
-  if (!element) {
-    return;
-  }
+  if (!element) return;
   element.textContent = message || '';
   element.classList.toggle('hidden', !message);
 }
 
+function setDebugStatus(status, detail = '') {
+  const text = detail ? `${status} | ${detail}` : status;
+  console.info('[auth][ui][debug-status]', text);
+  if (!debugOutput) return;
+  const timestamp = new Date().toLocaleTimeString('zh-TW', { hour12: false });
+  debugOutput.textContent = `[${timestamp}] ${text}`;
+}
+
 function formatErrorCode(code) {
-  if (!code) {
-    return '';
-  }
-  return `（${code}）`;
+  return code ? `（${code}）` : '';
 }
 
 function formatFirebaseAuthError(error) {
@@ -57,9 +89,7 @@ function formatFirebaseAuthError(error) {
 }
 
 function setLoginSubmitting(isSubmitting) {
-  if (!loginSubmitButton) {
-    return;
-  }
+  if (!loginSubmitButton) return;
   loginSubmitButton.disabled = isSubmitting;
   loginSubmitButton.classList.toggle('is-loading', isSubmitting);
   loginSubmitButton.textContent = isSubmitting ? '登入中…' : loginButtonDefaultText;
@@ -72,123 +102,314 @@ function setLoggedInView(isLoggedIn) {
   refreshButton.disabled = !isLoggedIn;
 }
 
-async function refreshDashboard() {
-  if (!currentUser) {
+function updateLiveStatsView() {
+  const total = monitoringState.totalCount;
+  const rate = total > 0 ? Math.round((monitoringState.focusCount / total) * 100) : 0;
+  if (liveTotalCount) liveTotalCount.textContent = String(total);
+  if (liveFocusCount) liveFocusCount.textContent = String(monitoringState.focusCount);
+  if (liveDistractedCount) liveDistractedCount.textContent = String(monitoringState.distractedCount);
+  if (liveFocusRate) liveFocusRate.textContent = `${rate}%`;
+  if (latestLabel) latestLabel.textContent = monitoringState.latestInferenceLabel;
+}
+
+function resetLiveStats() {
+  monitoringState.totalCount = 0;
+  monitoringState.focusCount = 0;
+  monitoringState.distractedCount = 0;
+  monitoringState.latestInferenceLabel = '-';
+  updateLiveStatsView();
+}
+
+function setMonitorStatus(text) {
+  showMessage(monitorStatus, text);
+}
+
+function stopCameraStream() {
+  if (monitoringState.stream) {
+    monitoringState.stream.getTracks().forEach((track) => track.stop());
+    monitoringState.stream = null;
+  }
+  if (cameraPreview) {
+    cameraPreview.srcObject = null;
+  }
+}
+
+function stopCaptureTimer() {
+  if (monitoringState.timerId) {
+    clearInterval(monitoringState.timerId);
+    monitoringState.timerId = null;
+  }
+}
+
+function getVideoFrameBase64(videoEl) {
+  const canvas = document.createElement('canvas');
+  canvas.width = videoEl.videoWidth || 640;
+  canvas.height = videoEl.videoHeight || 480;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(videoEl, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL('image/jpeg', 0.85).split(',')[1];
+}
+
+async function captureAndUploadOnce() {
+  if (!monitoringState.isRunning || !monitoringState.sessionId || !monitoringState.stream || !cameraPreview) {
     return;
   }
 
-  console.info('[auth][ui] start refresh dashboard', { uid: currentUser.uid });
   const idToken = await getIdToken();
   if (!idToken) {
-    throw new Error('無法取得 Firebase token');
+    setMonitorStatus('無法取得 Firebase token，已略過本次上傳。');
+    return;
   }
 
-  const [backendProfile, health, rows] = await Promise.all([
-    backendLoginWithFirebaseIdToken(idToken),
+  const imageBase64 = getVideoFrameBase64(cameraPreview);
+  const inference = await uploadInferenceEvent({
+    idToken,
+    sessionId: monitoringState.sessionId,
+    requestId: crypto.randomUUID(),
+    capturedAt: new Date().toISOString(),
+    imageBase64,
+    imageMimeType: 'image/jpeg'
+  });
+
+  monitoringState.totalCount += 1;
+  if (inference.label === 'Focus') {
+    monitoringState.focusCount += 1;
+  } else if (inference.label === 'Distracted') {
+    monitoringState.distractedCount += 1;
+  }
+  monitoringState.latestInferenceLabel = inference.label;
+  updateLiveStatsView();
+
+  setMonitorStatus(`監測中：最新判定 ${inference.label}（${new Date().toLocaleTimeString('zh-TW', { hour12: false })}）`);
+}
+
+async function startMonitoring() {
+  if (monitoringState.isRunning) return;
+  if (!currentUser) {
+    showMessage(appError, '請先登入後再開始專注監測。');
+    return;
+  }
+
+  try {
+    showMessage(appError, '');
+    setDebugStatus('monitor-starting');
+    setMonitorStatus('申請鏡頭權限中…');
+    startFocusButton.disabled = true;
+
+    const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+    monitoringState.stream = stream;
+    cameraPreview.srcObject = stream;
+    await cameraPreview.play();
+
+    const idToken = await getIdToken();
+    if (!idToken) {
+      throw new Error('無法取得 Firebase token，無法建立專注 session。');
+    }
+
+    const session = await startFocusSession({ idToken, plannedDurationMinutes: 25 });
+
+    monitoringState.sessionId = session.session_id;
+    monitoringState.isRunning = true;
+    resetLiveStats();
+    setMonitorStatus('監測已開始，每 5 秒自動截圖並送往後端推論。');
+
+    stopFocusButton.disabled = false;
+    startFocusButton.disabled = true;
+
+    await captureAndUploadOnce();
+    monitoringState.timerId = setInterval(() => {
+      captureAndUploadOnce().catch((error) => {
+        console.error('[monitor] capture/upload failed', error);
+        setMonitorStatus(`監測中（部分失敗）：${error.message}`);
+      });
+    }, monitoringState.intervalMs);
+
+    setDebugStatus('monitor-started', `session_id=${monitoringState.sessionId}`);
+  } catch (error) {
+    setDebugStatus('monitor-start-failed', error?.message || 'unknown');
+    showMessage(appError, `開始監測失敗：${error.message}`);
+    setMonitorStatus('監測尚未啟動。');
+    stopCaptureTimer();
+    stopCameraStream();
+    monitoringState.isRunning = false;
+    monitoringState.sessionId = null;
+    startFocusButton.disabled = false;
+    stopFocusButton.disabled = true;
+  }
+}
+
+async function stopMonitoring() {
+  if (!monitoringState.isRunning) return;
+
+  stopCaptureTimer();
+  stopFocusButton.disabled = true;
+  setMonitorStatus('停止監測中…');
+
+  try {
+    const idToken = await getIdToken();
+    if (idToken && monitoringState.sessionId) {
+      await stopFocusSession({ idToken, sessionId: monitoringState.sessionId });
+    }
+  } catch (error) {
+    console.warn('[monitor] stop session failed', error);
+    showMessage(appError, `停止專注時發生警告：${error.message}`);
+  } finally {
+    monitoringState.isRunning = false;
+    monitoringState.sessionId = null;
+    stopCameraStream();
+    startFocusButton.disabled = false;
+    stopFocusButton.disabled = true;
+    setMonitorStatus('監測已停止。');
+    setDebugStatus('monitor-stopped');
+    await refreshDashboard();
+  }
+}
+
+async function refreshDashboard() {
+  if (!currentUser) {
+    return { partial: true, warnings: ['使用者未登入，略過儀表板更新。'] };
+  }
+
+  const warnings = [];
+  let backendProfile = null;
+  let health = { status: 0, body: { status: 'unknown', dependencies: null } };
+  let rows = [];
+
+  const [healthResult, rowsResult] = await Promise.allSettled([
     fetchHealth(),
     loadRecentFirebaseStats({ uid: currentUser.uid, maxRows: 12 })
   ]);
 
-  console.info('[auth][ui] refresh dashboard success');
+  if (healthResult.status === 'fulfilled') {
+    health = healthResult.value;
+  } else {
+    warnings.push('health 讀取失敗，已使用預設值。');
+  }
+
+  if (rowsResult.status === 'fulfilled') {
+    rows = Array.isArray(rowsResult.value) ? rowsResult.value : [];
+  } else {
+    warnings.push('Firebase 統計讀取失敗，已顯示空列表。');
+  }
+
+  const idToken = await getIdToken();
+  if (!idToken) {
+    warnings.push('警告：無法取得 Firebase token，已略過後端登入。');
+  } else {
+    try {
+      backendProfile = await backendLoginWithFirebaseIdToken(idToken);
+    } catch (error) {
+      warnings.push(`警告：後端登入失敗（${error?.code || 'backend/login-failed'}），已繼續顯示可用資料。`);
+    }
+  }
+
   renderDashboard({ rows, health, backendProfile });
+  return { partial: warnings.length > 0, warnings };
 }
 
-loginForm.addEventListener('submit', async (event) => {
-  event.preventDefault();
-  showMessage(loginError, '');
-  showMessage(appError, '');
-  setLoginSubmitting(true);
-  console.info('[auth][ui] login submit start', {
-    email: emailInput.value.trim()
+function bindLoginSubmitHandler() {
+  if (!loginForm || !emailInput || !passwordInput) {
+    setDebugStatus('login-handler-missing', '找不到登入表單元素');
+    showMessage(loginError, '登入元件初始化失敗：找不到 loginForm/emailInput/passwordInput');
+    return;
+  }
+
+  loginForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    showMessage(loginError, '');
+    showMessage(appError, '');
+    showMessage(loginHint, '登入中，請稍候…');
+    setLoginSubmitting(true);
+
+    try {
+      await loginWithEmail(emailInput.value.trim(), passwordInput.value);
+      showMessage(loginHint, '登入成功，正在同步後端資料…');
+      setDebugStatus('login-success');
+    } catch (error) {
+      setDebugStatus('login-failed', error?.message || 'unknown');
+      showMessage(loginHint, '登入失敗，請修正後重試。');
+      showMessage(loginError, `登入失敗：${formatFirebaseAuthError(error)}`);
+    } finally {
+      setLoginSubmitting(false);
+    }
   });
 
-  try {
-    await loginWithEmail(emailInput.value.trim(), passwordInput.value);
-    console.info('[auth][ui] login submit success');
-  } catch (error) {
-    console.error('[auth][ui] login submit failed', {
-      code: error?.code,
-      message: error?.message
-    });
-    showMessage(loginError, `登入失敗：${formatFirebaseAuthError(error)}`);
-  } finally {
-    setLoginSubmitting(false);
-  }
-});
+  setDebugStatus('login-handler-bound');
+}
 
 logoutButton.addEventListener('click', async () => {
+  await stopMonitoring();
   await logoutFirebase();
 });
 
 refreshButton.addEventListener('click', async () => {
   showMessage(appError, '');
-  try {
-    await refreshDashboard();
-  } catch (error) {
-    showMessage(appError, `更新失敗：${error.message} ${formatErrorCode(error?.code)}`.trim());
+  const result = await refreshDashboard();
+  if (result.partial) {
+    showMessage(appError, '警告：儀表板部分資料更新失敗，已顯示可用資料。');
+    setDebugStatus('dashboard-refresh-partial', result.warnings.join(' | '));
+  } else {
+    setDebugStatus('dashboard-refresh-success');
   }
 });
 
+startFocusButton.addEventListener('click', () => {
+  startMonitoring().catch((error) => {
+    showMessage(appError, `開始監測失敗：${error.message}`);
+  });
+});
+
+stopFocusButton.addEventListener('click', () => {
+  stopMonitoring().catch((error) => {
+    showMessage(appError, `停止監測失敗：${error.message}`);
+  });
+});
+
 function boot() {
-  console.info('[auth][ui] boot start');
+  setDebugStatus('boot-start');
   const firebaseState = initFirebase();
   if (!firebaseState.enabled) {
     if (firebaseState.reason === 'missing_config') {
       const missingKeys = firebaseState.missingKeys || [];
-      showMessage(
-        loginError,
-        `Firebase 設定未完成，缺少：${missingKeys.join(', ')}。請先在 index.html 的 window.FOCUS_APP_CONFIG 填入。`
-      );
-      console.error('[auth][ui] boot failed: missing firebase config', { missingKeys });
+      showMessage(loginError, `Firebase 設定未完成，缺少：${missingKeys.join(', ')}`);
     } else {
       showMessage(loginError, `Firebase 初始化失敗：${firebaseState.error?.message || '未知錯誤'}`);
-      console.error('[auth][ui] boot failed: firebase init failed', firebaseState.error);
     }
     showMessage(loginHint, '登入功能已停用，完成 Firebase 設定後請重新整理頁面。');
     userGreeting.textContent = 'Firebase 未啟用';
-    setLoginSubmitting(false);
-    if (loginSubmitButton) {
-      loginSubmitButton.disabled = true;
-    }
     setLoggedInView(false);
     return;
   }
 
   showMessage(loginHint, '請輸入 Email 與 Password 登入。');
-  if (loginSubmitButton) {
-    loginSubmitButton.disabled = false;
-  }
 
   observeAuthState(async (user) => {
-    console.info('[auth][ui] auth state changed', { uid: user?.uid || null });
     currentUser = user;
-
     if (!user) {
       setLoggedInView(false);
       userGreeting.textContent = '尚未登入';
+      stopFocusButton.disabled = true;
+      startFocusButton.disabled = true;
       return;
     }
 
     setLoggedInView(true);
     userGreeting.textContent = `Hi, ${user.email || user.uid}`;
+    startFocusButton.disabled = false;
 
-    try {
+    const refreshResult = await refreshDashboard();
+    if (refreshResult.partial) {
+      showMessage(appError, '警告：儀表板部分資料同步失敗，已顯示可用資料。');
+      showMessage(loginError, refreshResult.warnings.join(' | '));
+      setDebugStatus('dashboard-refresh-partial', refreshResult.warnings.join(' | '));
+    } else {
+      showMessage(loginError, '');
       showMessage(appError, '');
-      await refreshDashboard();
-    } catch (error) {
-      showMessage(
-        appError,
-        `後端登入/儀表板同步失敗：${error.message} ${formatErrorCode(error?.code)}`.trim()
-      );
-      console.error('[auth][ui] dashboard load failed', {
-        code: error?.code,
-        message: error?.message
-      });
+      setDebugStatus('dashboard-refresh-success');
     }
   });
 }
 
-// 提供最基本的 runtime config 範本
 window.FOCUS_APP_CONFIG = window.FOCUS_APP_CONFIG || {
   apiBaseUrl: appConfig.apiBaseUrl,
   firebaseApiKey: appConfig.firebaseApiKey,
@@ -198,5 +419,6 @@ window.FOCUS_APP_CONFIG = window.FOCUS_APP_CONFIG || {
   firebaseStatsCollection: appConfig.firebaseStatsCollection
 };
 
+bindLoginSubmitHandler();
 boot();
 
