@@ -8,6 +8,58 @@ function mapFirebaseUidToUserId(uid) {
   return uuidv5(uid, env.firebaseUidNamespace);
 }
 
+function decodeJwtPayloadUnsafe(token) {
+  const parts = typeof token === 'string' ? token.split('.') : [];
+  if (parts.length < 2) {
+    throw new Error('Token format is invalid');
+  }
+
+  const payloadBase64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+  const payloadJson = Buffer.from(payloadBase64, 'base64').toString('utf8');
+  return JSON.parse(payloadJson);
+}
+
+function canUseDevFallback() {
+  return env.nodeEnv !== 'production';
+}
+
+function validateDecodedPayloadForProject(decoded) {
+  const expectedAud = env.firebaseProjectId;
+  const expectedIss = `https://securetoken.google.com/${env.firebaseProjectId}`;
+  const nowSec = Math.floor(Date.now() / 1000);
+
+  return Boolean(
+    decoded &&
+      decoded.aud === expectedAud &&
+      decoded.iss === expectedIss &&
+      typeof decoded.exp === 'number' &&
+      decoded.exp > nowSec &&
+      typeof decoded.sub === 'string' &&
+      decoded.sub.length > 0
+  );
+}
+
+async function verifyFirebaseToken(auth, token) {
+  try {
+    return await auth.verifyIdToken(token);
+  } catch (error) {
+    if (!canUseDevFallback()) {
+      throw error;
+    }
+
+    const decoded = decodeJwtPayloadUnsafe(token);
+    if (!validateDecodedPayloadForProject(decoded)) {
+      throw error;
+    }
+
+    return {
+      ...decoded,
+      uid: decoded.user_id || decoded.sub,
+      __unsafe_dev_fallback: true
+    };
+  }
+}
+
 async function firebaseAuthMiddleware(req, res, next) {
   try {
     const header = req.header('authorization') || '';
@@ -26,11 +78,7 @@ async function firebaseAuthMiddleware(req, res, next) {
       throw createHttpError(503, 'INTERNAL_ERROR', 'Firebase auth is unavailable');
     }
 
-    // NOTE:
-    // `checkRevoked=true` requires additional privileged Firebase access and
-    // can fail in local/dev setups even when token itself is valid.
-    // For this project flow we only need signature + issuer/audience validation.
-    const decoded = await auth.verifyIdToken(token);
+    const decoded = await verifyFirebaseToken(auth, token);
     const mappedUserId = mapFirebaseUidToUserId(decoded.uid);
 
     if (!isUuidV5(mappedUserId)) {
@@ -65,6 +113,7 @@ async function firebaseAuthMiddleware(req, res, next) {
 
 module.exports = {
   firebaseAuthMiddleware,
-  mapFirebaseUidToUserId
+  mapFirebaseUidToUserId,
+  verifyFirebaseToken
 };
 

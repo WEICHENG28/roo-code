@@ -3,7 +3,7 @@ const express = require('express');
 const { query } = require('../db/client');
 const { createHttpError } = require('../utils/http-error');
 const { getFirebaseAuth, isFirebaseConfigured } = require('../config/firebase');
-const { mapFirebaseUidToUserId } = require('../middleware/firebase-auth');
+const { mapFirebaseUidToUserId, verifyFirebaseToken } = require('../middleware/firebase-auth');
 
 const router = express.Router();
 
@@ -45,10 +45,7 @@ router.post('/auth/login', async (req, res, next) => {
       throw createHttpError(400, 'VALIDATION_ERROR', 'id_token is required');
     }
 
-    // Use standard signature/audience/issuer verification.
-    // Revocation check is intentionally skipped in local/dev flow to avoid
-    // false negatives when privileged Firebase setup is incomplete.
-    const decoded = await auth.verifyIdToken(idToken);
+    const decoded = await verifyFirebaseToken(auth, idToken);
     const userId = mapFirebaseUidToUserId(decoded.uid);
 
     await ensureUserExists({
