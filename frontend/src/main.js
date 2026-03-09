@@ -55,6 +55,32 @@ const monitoringState = {
   latestInferenceLabel: '-'
 };
 
+function isAuthInvalidTokenError(error) {
+  return error?.code === 'AUTH_INVALID_TOKEN';
+}
+
+async function runWithFirebaseTokenRetry(task, { forceRefreshFirst = false } = {}) {
+  let token = await getIdToken(forceRefreshFirst);
+  if (!token) {
+    throw new Error('無法取得 Firebase token。');
+  }
+
+  try {
+    return await task(token);
+  } catch (error) {
+    if (!isAuthInvalidTokenError(error)) {
+      throw error;
+    }
+
+    const refreshedToken = await getIdToken(true);
+    if (!refreshedToken) {
+      throw error;
+    }
+
+    return task(refreshedToken);
+  }
+}
+
 function showMessage(element, message) {
   if (!element) return;
   element.textContent = message || '';
@@ -155,21 +181,21 @@ async function captureAndUploadOnce() {
     return;
   }
 
-  const idToken = await getIdToken();
-  if (!idToken) {
-    setMonitorStatus('無法取得 Firebase token，已略過本次上傳。');
-    return;
-  }
-
   const imageBase64 = getVideoFrameBase64(cameraPreview);
-  const inference = await uploadInferenceEvent({
-    idToken,
-    sessionId: monitoringState.sessionId,
-    requestId: crypto.randomUUID(),
-    capturedAt: new Date().toISOString(),
-    imageBase64,
-    imageMimeType: 'image/jpeg'
-  });
+  const requestId = crypto.randomUUID();
+  const capturedAt = new Date().toISOString();
+
+  const inference = await runWithFirebaseTokenRetry(
+    (idToken) => uploadInferenceEvent({
+      idToken,
+      sessionId: monitoringState.sessionId,
+      requestId,
+      capturedAt,
+      imageBase64,
+      imageMimeType: 'image/jpeg'
+    }),
+    { forceRefreshFirst: false }
+  );
 
   monitoringState.totalCount += 1;
   if (inference.label === 'Focus') {
@@ -201,12 +227,10 @@ async function startMonitoring() {
     cameraPreview.srcObject = stream;
     await cameraPreview.play();
 
-    const idToken = await getIdToken();
-    if (!idToken) {
-      throw new Error('無法取得 Firebase token，無法建立專注 session。');
-    }
-
-    const session = await startFocusSession({ idToken, plannedDurationMinutes: 25 });
+    const session = await runWithFirebaseTokenRetry(
+      (idToken) => startFocusSession({ idToken, plannedDurationMinutes: 25 }),
+      { forceRefreshFirst: true }
+    );
 
     monitoringState.sessionId = session.session_id;
     monitoringState.isRunning = true;
@@ -246,9 +270,11 @@ async function stopMonitoring() {
   setMonitorStatus('停止監測中…');
 
   try {
-    const idToken = await getIdToken();
-    if (idToken && monitoringState.sessionId) {
-      await stopFocusSession({ idToken, sessionId: monitoringState.sessionId });
+    if (monitoringState.sessionId) {
+      await runWithFirebaseTokenRetry(
+        (idToken) => stopFocusSession({ idToken, sessionId: monitoringState.sessionId }),
+        { forceRefreshFirst: false }
+      );
     }
   } catch (error) {
     console.warn('[monitor] stop session failed', error);
@@ -292,13 +318,15 @@ async function refreshDashboard() {
     warnings.push('Firebase 統計讀取失敗，已顯示空列表。');
   }
 
-  const idToken = await getIdToken();
-  if (!idToken) {
-    warnings.push('警告：無法取得 Firebase token，已略過後端登入。');
-  } else {
-    try {
-      backendProfile = await backendLoginWithFirebaseIdToken(idToken);
-    } catch (error) {
+  try {
+    backendProfile = await runWithFirebaseTokenRetry(
+      (idToken) => backendLoginWithFirebaseIdToken(idToken),
+      { forceRefreshFirst: false }
+    );
+  } catch (error) {
+    if (error?.message?.includes('無法取得 Firebase token')) {
+      warnings.push('警告：無法取得 Firebase token，已略過後端登入。');
+    } else {
       warnings.push(`警告：後端登入失敗（${error?.code || 'backend/login-failed'}），已繼續顯示可用資料。`);
     }
   }

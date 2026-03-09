@@ -11,11 +11,16 @@ async function parseJsonSafe(response) {
 function buildBackendError(response, body) {
   const backendCode = body?.error?.code || 'backend/login-failed';
   const backendMessage = body?.error?.message || `Backend login failed (${response.status})`;
-  const fullMessage = `${backendMessage} (code=${backendCode})`;
+  const backendDetails = body?.error?.details || null;
+  const detailsText = backendDetails
+    ? ` details=${JSON.stringify(backendDetails)}`
+    : '';
+  const fullMessage = `${backendMessage} (code=${backendCode})${detailsText}`;
   const error = new Error(fullMessage);
   error.code = backendCode;
   error.status = response.status;
   error.payload = body;
+  error.details = backendDetails;
   return error;
 }
 

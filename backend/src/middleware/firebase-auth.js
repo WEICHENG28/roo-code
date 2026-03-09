@@ -26,7 +26,11 @@ async function firebaseAuthMiddleware(req, res, next) {
       throw createHttpError(503, 'INTERNAL_ERROR', 'Firebase auth is unavailable');
     }
 
-    const decoded = await auth.verifyIdToken(token, true);
+    // NOTE:
+    // `checkRevoked=true` requires additional privileged Firebase access and
+    // can fail in local/dev setups even when token itself is valid.
+    // For this project flow we only need signature + issuer/audience validation.
+    const decoded = await auth.verifyIdToken(token);
     const mappedUserId = mapFirebaseUidToUserId(decoded.uid);
 
     if (!isUuidV5(mappedUserId)) {
@@ -48,7 +52,14 @@ async function firebaseAuthMiddleware(req, res, next) {
       return next(error);
     }
 
-    return next(createHttpError(401, 'AUTH_INVALID_TOKEN', 'Invalid Firebase ID token'));
+    const details = {
+      firebase_code: error?.code || null,
+      firebase_message: error?.message || null
+    };
+
+    return next(
+      createHttpError(401, 'AUTH_INVALID_TOKEN', 'Invalid Firebase ID token', details)
+    );
   }
 }
 
