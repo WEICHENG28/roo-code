@@ -16,8 +16,10 @@ app.use(cors());
 app.use(
   morgan(':method :url :status :response-time ms req_id=:req[x-request-id]')
 );
-app.use(express.json({ limit: env.maxImageSizeBytes }));
-app.use(express.urlencoded({ extended: false, limit: env.maxImageSizeBytes }));
+// Keep parser limit higher than typical screenshot payload (~100-400KB base64)
+// to avoid request rejection before route-level validation.
+app.use(express.json({ limit: '5mb' }));
+app.use(express.urlencoded({ extended: false, limit: '5mb' }));
 
 app.use(env.apiBasePath, routes);
 

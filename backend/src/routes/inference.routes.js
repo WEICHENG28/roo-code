@@ -153,6 +153,14 @@ router.post('/inference/events', async (req, res, next) => {
 
     return res.status(201).json(toApiResponse(persisted));
   } catch (error) {
+    // eslint-disable-next-line no-console
+    console.error('[inference.routes] create event failed', {
+      message: error?.message,
+      code: error?.code,
+      statusCode: error?.statusCode,
+      stack: error?.stack
+    });
+
     if (error?.code === '23505') {
       const existingEvent = await findInferenceEventBySessionAndRequestId(
         req.body?.session_id,

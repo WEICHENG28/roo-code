@@ -14,6 +14,10 @@ function fallbackResult({ timeout }) {
 }
 
 async function inferWithAi(payload) {
+  if (!env.aiServiceUrl || typeof env.aiServiceUrl !== 'string') {
+    return fallbackResult({ timeout: false });
+  }
+
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), env.aiTimeoutMs);
 
