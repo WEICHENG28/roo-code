@@ -94,6 +94,15 @@ async function firebaseAuthMiddleware(req, res, next) {
       claims: decoded
     };
 
+    // Compatibility alias for handlers expecting req.user from auth middleware
+    req.user = {
+      uid: decoded.uid,
+      user_id: mappedUserId,
+      email: decoded.email || null,
+      name: decoded.name || null,
+      claims: decoded
+    };
+
     return next();
   } catch (error) {
     if (error?.statusCode) {

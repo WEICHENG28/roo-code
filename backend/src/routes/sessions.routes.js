@@ -30,14 +30,18 @@ async function ensureUserExists(userId) {
 router.post(['/focus-sessions/start', '/sessions/start'], firebaseAuthMiddleware, async (req, res, next) => {
   try {
     const plannedDurationMinutes = req.body?.planned_duration_minutes;
-    const userId = req.auth?.user_id || req.body?.user_id || req.header('x-user-id') || DEFAULT_USER_ID;
+    const userId = req.user?.user_id || req.auth?.user_id || null;
 
     if (!Number.isInteger(plannedDurationMinutes) || plannedDurationMinutes < 1 || plannedDurationMinutes > 240) {
       throw createHttpError(400, 'VALIDATION_ERROR', 'planned_duration_minutes must be an integer between 1 and 240');
     }
 
+    if (!userId) {
+      throw createHttpError(401, 'AUTH_INVALID_TOKEN', 'Authenticated user_id is missing');
+    }
+
     if (!isUuid(userId)) {
-      throw createHttpError(400, 'VALIDATION_ERROR', 'user_id must be a valid UUID');
+      throw createHttpError(400, 'VALIDATION_ERROR', 'authenticated user_id must be a valid UUID');
     }
 
     const existing = await findActiveSessionByUser(userId);
@@ -50,6 +54,9 @@ router.post(['/focus-sessions/start', '/sessions/start'], firebaseAuthMiddleware
 
     return res.status(201).json(session);
   } catch (error) {
+    // eslint-disable-next-line no-console
+    console.dir(error, { depth: null });
+
     if (error?.code === '23505') {
       return next(createHttpError(409, 'SESSION_ALREADY_ACTIVE', 'An active session already exists for this user'));
     }
