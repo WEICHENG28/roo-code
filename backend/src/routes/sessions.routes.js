@@ -55,6 +55,8 @@ router.post(['/focus-sessions/start', '/sessions/start'], firebaseAuthMiddleware
     return res.status(201).json(session);
   } catch (error) {
     // eslint-disable-next-line no-console
+    console.error('CRITICAL_START_ERROR:', error);
+    // eslint-disable-next-line no-console
     console.dir(error, { depth: null });
 
     if (error?.code === '23505') {

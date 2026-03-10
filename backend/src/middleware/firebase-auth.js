@@ -3,6 +3,7 @@ const { validate: isUuidV5, v5: uuidv5 } = require('uuid');
 const env = require('../config/env');
 const { getFirebaseAuth, isFirebaseConfigured } = require('../config/firebase');
 const { createHttpError } = require('../utils/http-error');
+const { query } = require('../db/client');
 
 function mapFirebaseUidToUserId(uid) {
   return uuidv5(uid, env.firebaseUidNamespace);
@@ -102,6 +103,25 @@ async function firebaseAuthMiddleware(req, res, next) {
       name: decoded.name || null,
       claims: decoded
     };
+
+    // Auto-signup: ensure user row exists before downstream session logic.
+    await query(
+      `
+        INSERT INTO users (user_id, email, password_hash, display_name)
+        VALUES ($1, $2, $3, $4)
+        ON CONFLICT (user_id)
+        DO UPDATE SET
+          email = EXCLUDED.email,
+          display_name = EXCLUDED.display_name,
+          updated_at = NOW()
+      `,
+      [
+        mappedUserId,
+        decoded.email || `firebase-${mappedUserId}@local.test`,
+        'firebase-managed',
+        decoded.name || decoded.email || 'Firebase User'
+      ]
+    );
 
     return next();
   } catch (error) {
