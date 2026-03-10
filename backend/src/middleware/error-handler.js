@@ -54,12 +54,27 @@ function errorHandler(err, req, res, next) {
   const status = err.statusCode || err.status || 500;
   const code = status >= 500 ? 'INTERNAL_ERROR' : (err.code || 'INTERNAL_ERROR');
   const message = err.message || 'Internal server error';
+  const isDev = process.env.NODE_ENV !== 'production';
+
+  const pgDetails = err
+    ? {
+        pg_code: err.code || null,
+        pg_detail: err.detail || null,
+        pg_schema: err.schema || null,
+        pg_table: err.table || null,
+        pg_column: err.column || null,
+        pg_constraint: err.constraint || null
+      }
+    : null;
+
+  const details = err.details || (isDev ? pgDetails : null);
 
   return res.status(status).json({
     error: {
       code,
       message,
-      details: err.details || null,
+      details,
+      ...(isDev && err?.stack ? { stack: err.stack } : {}),
       request_id: req.requestId || null
     }
   });
