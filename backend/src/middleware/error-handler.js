@@ -14,12 +14,38 @@ function errorHandler(err, req, res, next) {
     return next(err);
   }
 
+  if (err) {
+    // eslint-disable-next-line no-console
+    console.error('[error-handler]', {
+      method: req.method,
+      url: req.originalUrl,
+      code: err.code || null,
+      statusCode: err.statusCode || err.status || null,
+      message: err.message || null,
+      stack: err.stack || null
+    });
+  }
+
   if (err?.type === 'entity.too.large') {
     return res.status(413).json({
       error: {
         code: 'PAYLOAD_TOO_LARGE',
         message: 'Request payload exceeds 2 MiB limit',
         details: null,
+        request_id: req.requestId || null
+      }
+    });
+  }
+
+  if (err?.code === 'ECONNREFUSED' || err?.code === '57P01' || err?.code === 'ENOTFOUND') {
+    return res.status(503).json({
+      error: {
+        code: 'DATABASE_UNAVAILABLE',
+        message: 'Database is unavailable. Please ensure PostgreSQL is running and DATABASE_URL is correct.',
+        details: {
+          db_error_code: err.code,
+          db_error_message: err.message || null
+        },
         request_id: req.requestId || null
       }
     });
