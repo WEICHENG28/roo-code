@@ -16,6 +16,22 @@ const router = express.Router();
 
 const DEFAULT_USER_ID = '00000000-0000-4000-8000-000000000001';
 
+async function settleActiveSessionsForUser(userId) {
+  await query(
+    `
+      UPDATE focus_sessions
+      SET
+        status = 'stopped',
+        ended_at = NOW(),
+        updated_at = NOW()
+      WHERE user_id = $1
+        AND status = 'active'
+        AND deleted_at IS NULL
+    `,
+    [userId]
+  );
+}
+
 async function ensureUserExists(userId) {
   await query(
     `
@@ -46,19 +62,7 @@ router.post(['/focus-sessions/start', '/sessions/start'], firebaseAuthMiddleware
 
     const existing = await findActiveSessionByUser(userId);
     if (existing) {
-      await query(
-        `
-          UPDATE focus_sessions
-          SET
-            status = 'stopped',
-            ended_at = NOW(),
-            updated_at = NOW()
-          WHERE session_id = $1
-            AND status = 'active'
-            AND deleted_at IS NULL
-        `,
-        [existing.session_id]
-      );
+      await settleActiveSessionsForUser(userId);
     }
 
     await ensureUserExists(userId);
@@ -74,22 +78,7 @@ router.post(['/focus-sessions/start', '/sessions/start'], firebaseAuthMiddleware
     if (error?.code === '23505') {
       const userId = req.user?.user_id || req.auth?.user_id || null;
       if (userId) {
-        const existing = await findActiveSessionByUser(userId);
-        if (existing) {
-          await query(
-            `
-              UPDATE focus_sessions
-              SET
-                status = 'stopped',
-                ended_at = NOW(),
-                updated_at = NOW()
-              WHERE session_id = $1
-                AND status = 'active'
-                AND deleted_at IS NULL
-            `,
-            [existing.session_id]
-          );
-        }
+        await settleActiveSessionsForUser(userId);
 
         await ensureUserExists(userId);
         const session = await createSession({ userId, plannedDurationMinutes: req.body?.planned_duration_minutes });
