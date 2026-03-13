@@ -46,7 +46,19 @@ router.post(['/focus-sessions/start', '/sessions/start'], firebaseAuthMiddleware
 
     const existing = await findActiveSessionByUser(userId);
     if (existing) {
-      return res.status(200).json(existing);
+      await query(
+        `
+          UPDATE focus_sessions
+          SET
+            status = 'stopped',
+            ended_at = NOW(),
+            updated_at = NOW()
+          WHERE session_id = $1
+            AND status = 'active'
+            AND deleted_at IS NULL
+        `,
+        [existing.session_id]
+      );
     }
 
     await ensureUserExists(userId);
@@ -64,8 +76,24 @@ router.post(['/focus-sessions/start', '/sessions/start'], firebaseAuthMiddleware
       if (userId) {
         const existing = await findActiveSessionByUser(userId);
         if (existing) {
-          return res.status(200).json(existing);
+          await query(
+            `
+              UPDATE focus_sessions
+              SET
+                status = 'stopped',
+                ended_at = NOW(),
+                updated_at = NOW()
+              WHERE session_id = $1
+                AND status = 'active'
+                AND deleted_at IS NULL
+            `,
+            [existing.session_id]
+          );
         }
+
+        await ensureUserExists(userId);
+        const session = await createSession({ userId, plannedDurationMinutes: req.body?.planned_duration_minutes });
+        return res.status(201).json(session);
       }
     }
     return next(error);
