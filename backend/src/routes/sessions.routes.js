@@ -46,7 +46,7 @@ router.post(['/focus-sessions/start', '/sessions/start'], firebaseAuthMiddleware
 
     const existing = await findActiveSessionByUser(userId);
     if (existing) {
-      throw createHttpError(409, 'SESSION_ALREADY_ACTIVE', 'An active session already exists for this user');
+      return res.status(200).json(existing);
     }
 
     await ensureUserExists(userId);
@@ -60,7 +60,13 @@ router.post(['/focus-sessions/start', '/sessions/start'], firebaseAuthMiddleware
     console.dir(error, { depth: null });
 
     if (error?.code === '23505') {
-      return next(createHttpError(409, 'SESSION_ALREADY_ACTIVE', 'An active session already exists for this user'));
+      const userId = req.user?.user_id || req.auth?.user_id || null;
+      if (userId) {
+        const existing = await findActiveSessionByUser(userId);
+        if (existing) {
+          return res.status(200).json(existing);
+        }
+      }
     }
     return next(error);
   }

@@ -1,15 +1,17 @@
 const env = require('../config/env');
 
 function fallbackResult({ timeout }) {
+  const fallbackReason = timeout ? 'ai_timeout' : 'ai_unavailable';
+
   return {
     label: 'unknown',
     confidence: 0,
     model_version: env.modelVersion,
     latency_ms: timeout ? env.aiTimeoutMs : 0,
-    reason: 'timeout_or_unavailable',
+    reason: fallbackReason,
     is_degraded: true,
     ai_timeout: Boolean(timeout),
-    fallback_reason: timeout ? 'ai_timeout' : 'ai_unavailable'
+    fallback_reason: fallbackReason
   };
 }
 
