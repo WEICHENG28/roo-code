@@ -1,5 +1,23 @@
 const env = require('../config/env');
 
+const DB_ALLOWED_REASONS = new Set(['ai_timeout', 'ai_unavailable']);
+
+function normalizeReason(value, { aiTimeout = false } = {}) {
+  if (value == null) {
+    return null;
+  }
+
+  if (DB_ALLOWED_REASONS.has(value)) {
+    return value;
+  }
+
+  if (value === 'timeout_or_unavailable') {
+    return aiTimeout ? 'ai_timeout' : 'ai_unavailable';
+  }
+
+  return null;
+}
+
 function fallbackResult({ timeout }) {
   const fallbackReason = timeout ? 'ai_timeout' : 'ai_unavailable';
 
@@ -8,10 +26,10 @@ function fallbackResult({ timeout }) {
     confidence: 0,
     model_version: env.modelVersion,
     latency_ms: timeout ? env.aiTimeoutMs : 0,
-    reason: fallbackReason,
+    reason: normalizeReason(fallbackReason, { aiTimeout: timeout }),
     is_degraded: true,
     ai_timeout: Boolean(timeout),
-    fallback_reason: fallbackReason
+    fallback_reason: normalizeReason(fallbackReason, { aiTimeout: timeout })
   };
 }
 
@@ -50,7 +68,7 @@ async function inferWithAi(payload) {
       confidence: Number(data.confidence),
       model_version: data.model_version || env.modelVersion,
       latency_ms: latencyMs,
-      reason: null,
+      reason: normalizeReason(data.reason, { aiTimeout: false }),
       is_degraded: false,
       ai_timeout: false,
       fallback_reason: null

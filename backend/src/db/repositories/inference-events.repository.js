@@ -1,5 +1,23 @@
 const { query } = require('../client');
 
+const DB_ALLOWED_REASONS = new Set(['ai_timeout', 'ai_unavailable']);
+
+function normalizeReason(value, { aiTimeout = false } = {}) {
+  if (value == null) {
+    return null;
+  }
+
+  if (DB_ALLOWED_REASONS.has(value)) {
+    return value;
+  }
+
+  if (value === 'timeout_or_unavailable') {
+    return aiTimeout ? 'ai_timeout' : 'ai_unavailable';
+  }
+
+  return null;
+}
+
 async function createInferenceEvent({
   sessionId,
   requestId,
@@ -16,6 +34,11 @@ async function createInferenceEvent({
   fallbackReason,
   aiLatencyMs
 }) {
+  const normalizedReason = normalizeReason(reason, { aiTimeout: Boolean(aiTimeout) });
+  const normalizedFallbackReason = normalizeReason(fallbackReason, {
+    aiTimeout: Boolean(aiTimeout)
+  });
+
   const sql = `
     INSERT INTO inference_events (
       session_id,
@@ -66,10 +89,10 @@ async function createInferenceEvent({
     modelVersion,
     latencyMs,
     aiTimeout,
-    fallbackReason,
+    normalizedFallbackReason,
     aiLatencyMs,
     isDegraded,
-    reason
+    normalizedReason
   ];
 
   const { rows } = await query(sql, params);

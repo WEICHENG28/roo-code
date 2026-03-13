@@ -13,6 +13,24 @@ const { findSessionById } = require('../db/repositories/sessions.repository');
 
 const router = express.Router();
 
+const DB_ALLOWED_REASONS = new Set(['ai_timeout', 'ai_unavailable']);
+
+function normalizeReason(value, { aiTimeout = false } = {}) {
+  if (value == null) {
+    return null;
+  }
+
+  if (DB_ALLOWED_REASONS.has(value)) {
+    return value;
+  }
+
+  if (value === 'timeout_or_unavailable') {
+    return aiTimeout ? 'ai_timeout' : 'ai_unavailable';
+  }
+
+  return null;
+}
+
 function isUuidV4(value) {
   if (!isUuid(value)) {
     return false;
@@ -129,6 +147,10 @@ router.post('/inference/events', async (req, res, next) => {
       image_base64: imageBase64
     });
 
+    const normalizedReason = normalizeReason(aiResult.reason, {
+      aiTimeout: Boolean(aiResult.ai_timeout)
+    });
+
     const imageSha256 = crypto.createHash('sha256').update(imageBuffer).digest('hex');
     const persisted = await createInferenceEvent({
       sessionId,
@@ -141,9 +163,11 @@ router.post('/inference/events', async (req, res, next) => {
       modelVersion: aiResult.model_version,
       latencyMs: aiResult.latency_ms,
       isDegraded: aiResult.is_degraded,
-      reason: aiResult.reason,
+      reason: normalizedReason,
       aiTimeout: aiResult.ai_timeout,
-      fallbackReason: aiResult.fallback_reason,
+      fallbackReason: normalizeReason(aiResult.fallback_reason, {
+        aiTimeout: Boolean(aiResult.ai_timeout)
+      }),
       aiLatencyMs: aiResult.latency_ms
     });
 
