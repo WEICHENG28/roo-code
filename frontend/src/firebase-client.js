@@ -65,7 +65,9 @@ export function initFirebase() {
 
 export async function loginWithEmail(email, password) {
   if (!auth) {
-    throw new Error('Firebase auth is not initialized');
+    const error = new Error('Firebase auth is not initialized');
+    error.code = 'auth/not-initialized';
+    throw error;
   }
 
   try {

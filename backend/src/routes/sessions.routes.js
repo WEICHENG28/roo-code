@@ -16,6 +16,40 @@ const router = express.Router();
 
 const DEFAULT_USER_ID = '00000000-0000-4000-8000-000000000001';
 
+async function syncSessionStatsSafely({ sessionId, userId, firebaseUid, startedAt, endedAt, focusRate, distractedCount }) {
+  try {
+    const firebaseResult = await writeSessionStatsToFirebase({
+      sessionId,
+      userId,
+      firebaseUid,
+      startedAt,
+      endedAt,
+      focusRate,
+      distractedCount
+    });
+
+    return {
+      ok: true,
+      ...(firebaseResult && typeof firebaseResult === 'object'
+        ? firebaseResult
+        : { result: firebaseResult })
+    };
+  } catch (firebaseError) {
+    const firebaseErrorMessage = firebaseError?.message || String(firebaseError);
+    // eslint-disable-next-line no-console
+    console.warn('STOP_SESSION_FIREBASE_SYNC_FAILED', {
+      sessionId,
+      userId,
+      error: firebaseErrorMessage
+    });
+
+    return {
+      ok: false,
+      error: firebaseErrorMessage
+    };
+  }
+}
+
 async function settleActiveSessionsForUser(userId) {
   await query(
     `
@@ -114,22 +148,41 @@ router.post([
     }
 
     const stopped = await stopSession(sessionId);
+    // eslint-disable-next-line no-console
+    console.info('STOP_SESSION_DB_STOPPED', {
+      sessionId,
+      userId: session.user_id,
+      status: stopped?.status || null
+    });
 
-    const firebaseSync = await writeSessionStatsToFirebase({
+    const firebaseSync = await syncSessionStatsSafely({
       sessionId,
       userId: session.user_id,
       firebaseUid: req.auth?.uid || null,
       startedAt: session.started_at,
-      endedAt: stopped.ended_at,
-      focusRate: stopped.focus_rate,
-      distractedCount: stopped.distracted_count
+      endedAt: stopped?.ended_at || new Date().toISOString(),
+      focusRate: stopped?.focus_rate,
+      distractedCount: stopped?.distracted_count
+    });
+
+    // eslint-disable-next-line no-console
+    console.info('STOP_SESSION_RESPONSE', {
+      sessionId,
+      userId: session.user_id,
+      firebaseSyncOk: firebaseSync.ok
     });
 
     return res.status(200).json({
       ...stopped,
-      firebase_sync: firebaseSync
+      firebaseSync
     });
   } catch (error) {
+    // eslint-disable-next-line no-console
+    console.error('STOP_SESSION_HANDLER_ERROR', {
+      sessionId: req.params?.session_id || req.params?.id || null,
+      userId: req.auth?.user_id || req.user?.user_id || null,
+      error: error?.message || String(error)
+    });
     return next(error);
   }
 });

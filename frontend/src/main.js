@@ -146,6 +146,53 @@ function resetLiveStats() {
   updateLiveStatsView();
 }
 
+function toFiniteNumber(value) {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
+function applyStoppedSessionSnapshot(stoppedSession) {
+  if (!stoppedSession || typeof stoppedSession !== 'object') {
+    return;
+  }
+
+  const summary = stoppedSession.inference_summary && typeof stoppedSession.inference_summary === 'object'
+    ? stoppedSession.inference_summary
+    : null;
+
+  const summaryTotal = toFiniteNumber(summary?.total_events);
+  const summaryFocus = toFiniteNumber(summary?.focus_events);
+  const summaryDistracted = toFiniteNumber(summary?.distracted_events);
+  const stoppedFocusRate = toFiniteNumber(stoppedSession.focus_rate);
+  const stoppedDistractedCount = toFiniteNumber(stoppedSession.distracted_count);
+
+  if (summaryTotal !== null && summaryTotal >= 0) {
+    monitoringState.totalCount = Math.round(summaryTotal);
+  }
+
+  if (summaryFocus !== null && summaryFocus >= 0) {
+    monitoringState.focusCount = Math.round(summaryFocus);
+  } else if (stoppedFocusRate !== null && monitoringState.totalCount > 0) {
+    monitoringState.focusCount = Math.max(0, Math.min(
+      monitoringState.totalCount,
+      Math.round(monitoringState.totalCount * stoppedFocusRate)
+    ));
+  }
+
+  if (summaryDistracted !== null && summaryDistracted >= 0) {
+    monitoringState.distractedCount = Math.round(summaryDistracted);
+  } else if (stoppedDistractedCount !== null && stoppedDistractedCount >= 0) {
+    monitoringState.distractedCount = Math.round(stoppedDistractedCount);
+  }
+
+  const minTotal = monitoringState.focusCount + monitoringState.distractedCount;
+  if (monitoringState.totalCount < minTotal) {
+    monitoringState.totalCount = minTotal;
+  }
+
+  updateLiveStatsView();
+}
+
 function setMonitorStatus(text) {
   showMessage(monitorStatus, text);
 }
@@ -268,13 +315,15 @@ async function stopMonitoring() {
   stopCaptureTimer();
   stopFocusButton.disabled = true;
   setMonitorStatus('停止監測中…');
+  let stoppedSession = null;
 
   try {
     if (monitoringState.sessionId) {
-      await runWithFirebaseTokenRetry(
+      stoppedSession = await runWithFirebaseTokenRetry(
         (idToken) => stopFocusSession({ idToken, sessionId: monitoringState.sessionId }),
         { forceRefreshFirst: false }
       );
+      applyStoppedSessionSnapshot(stoppedSession);
     }
   } catch (error) {
     console.warn('[monitor] stop session failed', error);
@@ -287,7 +336,12 @@ async function stopMonitoring() {
     stopFocusButton.disabled = true;
     setMonitorStatus('監測已停止。');
     setDebugStatus('monitor-stopped');
-    await refreshDashboard();
+
+    const firstRefresh = await refreshDashboard();
+    if (firstRefresh.partial) {
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      await refreshDashboard();
+    }
   }
 }
 

@@ -203,6 +203,7 @@ input {
   height: 100%;
   object-fit: cover;
   background: #060c22;
+  transform: none;
 }
 
 .monitor-stats {
